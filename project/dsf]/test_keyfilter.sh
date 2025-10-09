@@ -106,10 +106,10 @@ echo -e "Brno\nBrnovice\n" > test_07.txt
 run_test "test_07.txt" "brno" 'Found: BRNO
 Enable: V' # I hate this but it works
 
-# rm test_07.txt
-# rm test_06.txt
-# rm test_05.txt
-# rm test_04.txt
-# rm test_03.txt
-# rm test_02.txt
-# rm test_01.txt
+rm test_07.txt
+rm test_06.txt
+rm test_05.txt
+rm test_04.txt
+rm test_03.txt
+rm test_02.txt
+rm test_01.txt
