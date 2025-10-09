@@ -103,7 +103,7 @@ int main(int argc, char *argv[]){
     if (fullMatch){
         for (size_t i = 0; i < strlen(argv[1]); i++)
             argv[1][i] = toUpper(argv[1][i]); // capitalize argument
-        fprintf(stdout, "Found: %s%cn", argv[1], 92);
+        fprintf(stdout, "Found: %s%cn", firstMatch, 92);
         
     }
     if (strlen(Matches) > 0){

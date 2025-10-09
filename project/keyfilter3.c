@@ -54,8 +54,25 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Usage: %s [KEY]\n", argv[0]);
         return 1;
     }
+    
+    while ((c = getchar()) != EOF)
+    {
+        putchar(c); // виводимо символ
+        // або, наприклад, перетворюємо великі літери на малі:
+        // putchar(tolower(c));
+    }
+
+    return 0;
+}
 
     while (fgets(buffer, BUFFER_SIZE, stdin) != NULL) {
+        // If the buffer is full and doesn't contain a newline, the line is too long.
+        // We must consume the rest of the line to avoid processing it in chunks.
+        if (strchr(buffer, '\n') == NULL) {
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF);
+        }
+        
         buffer[strcspn(buffer, "\n")] = 0; // Remove trailing newline
 
         if (strlen(buffer) == 0) continue; // Skip empty lines

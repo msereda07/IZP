@@ -13,7 +13,7 @@ die()
 }
 
 # check if software under test exists
-if ! [ -f test.c ]; then
+if ! [ -f testc.c ]; then
     die "File keyfilter.c not found. Run $0 in the same directory as the file."
 fi
 
@@ -32,7 +32,8 @@ run_test()
     timeout 0.5 ./keyfilter "$@" <$stdinred >test-stdout.tmp 2>&1
     diff -iBw $stdoutref test-stdout.tmp >/dev/null
     result=$?
-    # rm -f test-stdout.tmp
+    
+    rm -f test-stdout.tmp
     return $result
 }
 
@@ -65,10 +66,10 @@ test_case()
 
     run_test "$inputfile" "$expectedfile" "$@"
     local result=$?
-
+    echo -n "$result"
     if [ $result -eq 0 ]; then
         echo "${GREEN}✔${RESET} $desc"
-        rm -f "$inputfile" "$expectedfile"
+        # rm -f "$inputfile" "$expectedfile"
     else
         echo "${RED}✘${RESET} $desc"
         echo "    Input:" $inputfile

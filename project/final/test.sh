@@ -3,6 +3,7 @@
 # Test script for IZP 2025/26 proj1.
 # Author: Ales Smrcka
 # Date: 2025-09-25
+export POSIXLY_CORRECT=y
 
 cd $(dirname $0)
 
@@ -13,12 +14,12 @@ die()
 }
 
 # check if software under test exists
-if ! [ -f keyfilter3c.c ]; then
+if ! [ -f keyfilter.c ]; then
     die "File keyfilter.c not found. Run $0 in the same directory as the file."
 fi
 
 # compile SUT
-gcc -std=c11 -Wall -Wextra -o keyfilter keyfilter3c.c || die "Compilation failed."
+gcc -std=c11 -Wall -Wextra -o keyfilter keyfilter.c || die "Compilation failed."
 
 # $1 file to be redirected to stdin
 # $2 file with expected content of stdout
@@ -32,7 +33,7 @@ run_test()
     timeout 0.5 ./keyfilter "$@" <$stdinred >test-stdout.tmp 2>&1
     diff -iBw $stdoutref test-stdout.tmp >/dev/null
     result=$?
-    # rm -f test-stdout.tmp
+    rm -f test-stdout.tmp
     return $result
 }
 
@@ -60,17 +61,17 @@ test_case()
     local expectedfile="test-expected-${id}.tmp"
     local expectedcontent="$4"
     shift 4
-    echo -n "$inputcontent" >"$inputfile"
-    echo -n "$expectedcontent" >"$expectedfile"
+    printf "$inputcontent" >"$inputfile"
+    printf "$expectedcontent" >"$expectedfile"
 
     run_test "$inputfile" "$expectedfile" "$@"
     local result=$?
 
     if [ $result -eq 0 ]; then
-        echo "${GREEN}✔${RESET} $desc"
+        printf "${GREEN}✔${RESET} $desc\n"
         rm -f "$inputfile" "$expectedfile"
     else
-        echo "${RED}✘${RESET} $desc"
+        printf "${RED}✘${RESET} $desc\n"
         echo "    Input:" $inputfile
         sed 's/^/        /' <$inputfile
         echo "    Execution:"

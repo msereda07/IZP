@@ -69,42 +69,43 @@ int main(int argc, char *argv[])
         // char buffer[BUFFER_SIZE];
         // char Matches[BUFFER_SIZE] = "";
         // bool found = false;
-        while (fgets(buffer, BUFFER_SIZE, stdin)) {
-            size_t StrShift = findStrShift(buffer);
-            add_unique_match_char(Matches, buffer[StrShift]);
+        // while (fgets(buffer, BUFFER_SIZE, stdin)) {
+        //     // size_t StrShift = findStrShift(buffer);
+        //     add_unique_match_char(Matches, buffer[0]);
 
-            // printf("fck%s\n",buffer);
-        }
+        //     // printf("fck%s\n",buffer);
+        // }
+        argv[1] = "";
 
     }else if(argc==2){
         // char buffer[BUFFER_SIZE];
         // char Matches[BUFFER_SIZE] = "";
         // bool found = false;
-        char key[strlen(argv[1])];
-        strcpy(key, argv[1]);
-
-        while (fgets(buffer, BUFFER_SIZE, stdin)) {
-            
-            bool matchFound = true;
-            // findMatches(buffer, key);
-            size_t StrShift = findStrShift(buffer);
-            for (size_t i = 0; i < strlen(argv[1]); i++) {
-                // printf("NAH\n");
-                if (!compare_chars(buffer[i+StrShift],argv[1][i])) {
-                    matchFound = false;
-                    break;
-                }
-            }
-            if(matchFound && buffer[strlen(argv[1])+StrShift+1]=='\n') { //check if end of line
-                found=true;
-            }else if(matchFound){ // Check if already in Matches
-                add_unique_match_char(Matches, buffer[strlen(argv[1])+StrShift]);
-            }
-                
-        }
     }else{
         fprintf(stderr, "Usage: %s <key> [file] \n", argv[0]);
         return 1;
+    }
+    char key[strlen(argv[1])];
+    strcpy(key, argv[1]);
+
+    while (fgets(buffer, BUFFER_SIZE, stdin)) {
+        
+        bool matchFound = true;
+        // findMatches(buffer, key);
+        size_t StrShift = findStrShift(buffer);
+        for (size_t i = 0; i < strlen(argv[1]); i++) {
+            // printf("NAH\n");
+            if (!compare_chars(buffer[i+StrShift],argv[1][i])) {
+                matchFound = false;
+                break;
+            }
+        }
+        if(matchFound && buffer[strlen(argv[1])+StrShift+1]=='\n') { //check if end of line
+            found=true;
+        }else if(matchFound){ // Check if already in Matches
+            add_unique_match_char(Matches, buffer[strlen(argv[1])+StrShift]);
+        }
+            
     }
     if (found) {
         for(size_t i=0;i<strlen(argv[1]);i++){

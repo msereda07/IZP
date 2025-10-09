@@ -1,0 +1,85 @@
+% solve RC circuit
+ 
+ 
+% ODE problem (initial value problem) - discharging capacity
+% uc'=-1/(R*C)*uc,  uc(0)=10
+% Analytic solution:
+% uc=uc(0)*e^-t/(R*C)
+ 
+ 
+ 
+% ODE problem (initial value problem) - charging capacity
+% uc'=U/(R*C)-1/(R*C)*uc,  uc(0)=10
+% Analytic solution:
+% uc=U+(uc(0)-U)*e^-t/(R*C)
+ 
+ 
+ 
+PROBLEM=1; % discharging capacity
+% PROBLEM=2; % charging capacity
+ 
+clc;
+close all;
+ 
+% RC circuit
+% uc'=(1/C)*i, uc(0)=10
+ 
+% parameters
+R=500; % resistance
+C=10^-3; % capacitance
+U=10; % input voltage
+ 
+if PROBLEM==1 
+    uc0=10; % initial voltage on capacitance
+    odefun=@(t,uc) -1/(R*C)*uc; % ordinary differential equation
+ 
+else
+    uc0=0; % initial voltage on capacitance
+    odefun=@(t,uc) U/(R*C)-1/(R*C)*uc; % ordinary differential equation
+end
+ 
+ 
+% simulation parameters
+tmax=2.501;
+tspan=[0,tmax]; % time of simulation
+ 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Numerical solution
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+[t,uc] = ode23(odefun,tspan,uc0);
+% options = odeset('RelTol',1e-10,'AbsTol',1e-10);%,'Stats','on','OutputFcn',@odeplot) 
+% [t,uc]=ode23(odefun,tspan,uc0,options);
+ 
+if PROBLEM==1
+    ur=-uc; % II. Kirchhoff's law
+    i=ur/R*1000;% [mA], Ohm's law
+else
+    ur=U-uc; % II. Kirchhoff's law
+    i=ur/R*1000;% [mA], Ohm's law
+end
+ 
+ 
+figure
+plot(t,uc, t,ur,t,i, 'LineWidth', 2)
+title(['MATLAB - numerical solution, \tau = ',num2str(R*C)])
+xlabel('time [s]')
+legend('u_C [V]','u_R [V]','i [mA]')
+grid on
+ 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Analytic solutions
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+if PROBLEM==1
+    uc_anal=@(t) uc0*exp(-t/(R*C));
+else
+    uc_anal=@(t) U+(uc0-U)*exp(-t/(R*C));
+end
+ 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%Absolute errors
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+error=abs(uc-uc_anal(t)); % error uc
+ 
+figure
+plot(t,error,'LineWidth', 2)
+title('Absolute error of numerical solution: |u_c-u_{canal}|')
