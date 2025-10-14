@@ -14,12 +14,12 @@ die()
 }
 
 # check if software under test exists
-if ! [ -f keyfilter.c ]; then
-    die "File keyfilter.c not found. Run $0 in the same directory as the file."
+if ! [ -f keyfilter1.c ]; then
+    die "File keyfilter1.c not found. Run $0 in the same directory as the file."
 fi
 
 # compile SUT
-gcc -std=c11 -Wall -Wextra -o keyfilter keyfilter.c || die "Compilation failed."
+gcc -std=c11 -Wall -Wextra -o keyfilter keyfilter5.c || die "Compilation failed."
 
 # $1 file to be redirected to stdin
 # $2 file with expected content of stdout
