@@ -21,8 +21,8 @@ typedef struct { //struct for cluster
     int count;
 }Cluster;
 
-
-Flow *read_flows(FILE *file, int flowsSize) { //read flows from file
+// Read flows from file into allocated memory
+Flow *read_flows(FILE *file, int flowsSize) { 
     
     Flow *flows = malloc(flowsSize * sizeof(Flow));
 
@@ -33,6 +33,7 @@ Flow *read_flows(FILE *file, int flowsSize) { //read flows from file
 
     for(int i = 0; i < flowsSize; i++) {//read each flow
         Flow temp;
+        // Parse flow data: id, src_ip, dest_ip, bytes, duration, packets, interarrival_time
         int result = fscanf(file, "%d %hhu.%hhu.%hhu.%hhu %hhu.%hhu.%hhu.%hhu %d %f %d %f",
                             &temp.flow_id,
                             &temp.src_ip[0], &temp.src_ip[1], 
@@ -94,16 +95,34 @@ void merge_clusters(Cluster *a, Cluster *b) {
     free(b->flows);
 }
 
+void sortFlowsInCluster(Cluster *cluster) {
+    for(int i = 0; i < cluster->count - 1; i++) {
+        for(int j = 0; j < cluster->count - i - 1; j++) {
+            if(cluster->flows[j].flow_id > cluster->flows[j + 1].flow_id) {
+                Flow temp = cluster->flows[j];
+                cluster->flows[j] = cluster->flows[j + 1];
+                cluster->flows[j + 1] = temp;
+            }
+        }
+    }
+}
 
+void sortClusters(Cluster *clusters, int flowsSize) {
+    for(int i = 0; i < flowsSize - 1; i++) {
+        for(int j = 0; j < flowsSize - i - 1; j++) {
+            if(clusters[j].flows[0].flow_id > clusters[j + 1].flows[0].flow_id) {
+                Cluster temp = clusters[j];
+                clusters[j] = clusters[j + 1];
+                clusters[j + 1] = temp;
+            }
+        }
+    }
+}
 
 int main(int argc, char *argv[]) {
-    // if (argc != 7) {
-    //     fprintf(stderr, "Usage: %s SOUBOR [N WB WT WD WS]\n", argv[0]);
-    //     return 1;
-    // }
+   
     char *filename;
     int N, flowsSize;
-    // int N;
     FILE *file;
     float params[PARAMS_COUNT] = {1.0, 1.0, 1.0, 1.0}; // default weights
     
@@ -114,7 +133,7 @@ int main(int argc, char *argv[]) {
             perror("Error opening file");
             return 1;
         }
-        if(fscanf(file, "count=%d", &flowsSize) != 1) {
+        if(fscanf(file, "count=%d", &flowsSize) != 1 || flowsSize <= 0) {
             fprintf(stderr, "Error reading count from file\n");
             fclose(file);
             return 1;
@@ -124,22 +143,28 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Usage: %s SOUBOR [N WB WT WD WS]\n", argv[0]);
         return 1;
     }
-    if (argc == 7) {
+    if (argc == 7) {//we have all parameters
+        if(atoi(argv[2]) <= 0){
+            fprintf(stderr, "N must be positive integer\n");
+            fclose(file);
+            return 1;
+        }
         N = atoi(argv[2]);
         params[0] = atof(argv[3]);
         params[1] = atof(argv[4]);
         params[2] = atof(argv[5]);
         params[3] = atof(argv[6]);
-    }else if(argc != 2){
+    }else if(argc != 2){ //invalid number of arguments
         fprintf(stderr, "Usage: %s SOUBOR [N WB WT WD WS]\n", argv[0]);
         fclose(file);
         return 1;
     }
 
 
-    Flow *flows = read_flows(file, flowsSize);
+    Flow *flows = read_flows(file, flowsSize); //read flows from file
     fclose(file);
-    Cluster *clusters = malloc(flowsSize * sizeof(Cluster));
+
+    Cluster *clusters = malloc(flowsSize * sizeof(Cluster));//allocate memory for clusters
 
     for(int i = 0; i < flowsSize; i++) { //initialize clusters(1 cluster = 1 flow)
         clusters[i].flows = malloc(sizeof(Flow));
@@ -175,15 +200,6 @@ int main(int argc, char *argv[]) {
             }
         }
         
-        if(min_distance == -1) {        //handle errors
-            fprintf(stderr, "No more clusters to merge.\n");
-            break; //no more clusters to merge
-        }
-        if(clusters[min_i].count == 0 || clusters[min_j].count == 0) {
-            fprintf(stderr, "Error: One of the clusters to merge is already merged.\n");
-            break;
-        }
-        
     //merge clusters
         merge_clusters(&clusters[min_i], &clusters[min_j]); 
 
@@ -204,9 +220,11 @@ int main(int argc, char *argv[]) {
     
     printf("Clusters:\n"); //// printing results
     int cludster_index = 0;
+    if(N == flowsSize) sortClusters(clusters, flowsSize);
     for(int i = 0; i < flowsSize; i++) {
         if(clusters[i].count == 0) continue;
         printf("cluster %d: ", cludster_index++);
+        if(clusters[i].count > 1) sortFlowsInCluster(&clusters[i]);
         for(int j = 0; j < clusters[i].count; j++) {
             printf("%d ", clusters[i].flows[j].flow_id);
         }
