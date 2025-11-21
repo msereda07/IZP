@@ -13,8 +13,6 @@ typedef struct {
     float avg_interarrival_time;
 }flow;
 
-
-
 typedef struct {
     flow *flows;
     int count;
@@ -23,6 +21,10 @@ typedef struct {
 flow *read_flows(FILE *file, int capacity) {
     
     flow *flows = malloc(capacity * sizeof(flow));
+    if(flows == NULL) {
+        perror("Failed to allocate memory for flows");
+        exit(EXIT_FAILURE);
+    }
 
     for(int i = 0; i < capacity; i++) {
         flow temp;
@@ -51,27 +53,21 @@ float calculate_distance(cluster *a, cluster *b, float params[4]) {
     for(int i = 0; i < a->count; i++) {
         float a_avr_dist = 0;
         for(int j = 0; j < b->count; j++) {
-            // Calculate distance between a->flows[i] and b->flows[j]
-            float byte_diff = fabsf((float)a->flows[i].total_bytes - (float)b->flows[j].total_bytes);
+            // vypočítat jako váženou Euklidovskou vzdálenost
+            float byte_diff = abs(a->flows[i].total_bytes - b->flows[j].total_bytes);
             float time_diff = fabsf(a->flows[i].flow_duration - b->flows[j].flow_duration);
-            float packet_diff = fabsf((float)a->flows[i].packet_count - (float)b->flows[j].packet_count);
+            float packet_diff = abs(a->flows[i].packet_count - b->flows[j].packet_count);
             float interarrival_diff = fabsf(a->flows[i].avg_interarrival_time - b->flows[j].avg_interarrival_time);
 
             float result = sqrtf((params[0] * byte_diff * byte_diff) +
                          (params[1] * time_diff * time_diff) +
                          (params[2] * packet_diff * packet_diff) +
                          (params[3] * interarrival_diff * interarrival_diff));
-            // printf("Distance between flow %d and flow %d: %f\n", a->flows[i].flow_id, b->flows[j].flow_id, result);
             a_avr_dist += result;
         }
-        a_avr_dist /= b->count;
-        avr_distance += a_avr_dist;
+        avr_distance += a_avr_dist / b->count;
     }
-    avr_distance /= a->count;
-
-
-    return avr_distance;
-    // return (WB * byte_diff) + (WT * time_diff) + (WD * packet_diff) + (WS * interarrival_diff);
+    return avr_distance / a->count;
 }
 
 void merge_clusters(cluster *a, cluster *b) {
@@ -83,7 +79,6 @@ void merge_clusters(cluster *a, cluster *b) {
     }
     b->count = 0;
     free(b->flows);
-    // Merging logic to be implemented
 }
 
 void print_cluster(cluster *c) {
@@ -92,68 +87,68 @@ void print_cluster(cluster *c) {
         printf("  Flow ID %d: %d\n", i, c->flows[i].flow_id);
     }
 }
-void print_distance_matrix(float **matrix, int size) {
-    printf("Distance Matrix:\n");
-    for(int i = 0; i < size; i++) {
-        for(int j = 0; j < size; j++) {
-            if(matrix[i][j] == INFINITY) {
-                printf("INF ");
-            } else {
-                printf("%f ", matrix[i][j]);
-            }
-        }
-        printf("\n");
-    }
-}
+
 int main(int argc, char *argv[]) {
     // if (argc != 7) {
     //     fprintf(stderr, "Usage: %s SOUBOR [N WB WT WD WS]\n", argv[0]);
     //     return 1;
     // }
-    char *filename = argv[1];
-    int N = atoi(argv[2]);
-    float WB = atof(argv[3]);
-    float WT = atof(argv[4]);
-    float WD = atof(argv[5]);
-    float WS = atof(argv[6]);
+    char *filename;
+    int capacity;
+    int *N;
+    FILE *file;
+    float params[4];
 
-    float params[4] = {WB, WT, WD, WS};
+    if(argc < 1 ||(argc>1 && argc < 7)) {
+        fprintf(stderr, "Usage: %s SOUBOR [N WB WT WD WS]\n", argv[0]);
+        return 1;
+    }else if(argc == 1) {
+        *N = capacity;
+        params[0] = 1.0;
+        params[1] = 1.0;
+        params[2] = 1.0;
+        params[3] = 1.0;
+    }else if (argc == 7) {
+        *N = atoi(argv[2]);
+        params[0] = atof(argv[3]);
+        params[1] = atof(argv[4]);
+        params[2] = atof(argv[5]);
+        params[3] = atof(argv[6]);
+    }
+    if(argc >= 1){
+        filename = argv[1];
+        file = fopen(filename, "r");
+        if (file == NULL) {
+            perror("Error opening file");
+            return 1;
+        }
+    }   
 
-    FILE *file = fopen(filename, "r");
-    if (file == NULL) {
-        perror("Error opening file");
+    if(fscanf(file, "count=%d", &capacity)) != 1) {
+        fprintf(stderr, "Error reading capacity from file\n");
+        fclose(file);
         return 1;
     }
 
-    int capacity;
-    fscanf(file, "count=%d", &capacity);
-
-    flow *flows = read_flows(file, capacity);
-
+    flow *flows = read_flows(file, capacity); /////add err handling
     cluster *clusters = malloc(capacity * sizeof(cluster));
+
     for(int i = 0; i < capacity; i++) {
         clusters[i].flows = malloc(sizeof(flow));
         clusters[i].flows[0] = flows[i];
         clusters[i].count = 1;
     }
 
-
-
     float distance_matrix[capacity][capacity];
     for(int i = 0; i < capacity; i++) {
-        distance_matrix[i][i] = -1;            /////////////////////////////////////////////////////////////////////
+        distance_matrix[i][i] = -1;    
         for(int j = i+1; j < capacity; j++) {
             distance_matrix[i][j] = calculate_distance(&clusters[i], &clusters[j], params);
             distance_matrix[j][i] = distance_matrix[i][j];
-
-
-            // printf("%f ", distance_matrix[i][j]); ///////degub
         }
-        // printf("\n");
     }
-    // print_distance_matrix((float **)distance_matrix, capacity-1);
     int n = capacity;
-    while(n > N) {
+    while(n > *N) {
         // find the two closest clusters
         //merge them
         //delete one cluster
@@ -180,13 +175,9 @@ int main(int argc, char *argv[]) {
         
         
         
-        if(min_distance == INFINITY) {        //handle errors
+        if(min_distance == -1) {        //handle errors
             fprintf(stderr, "No more clusters to merge.\n");
             break; //no more clusters to merge
-        }
-        if(min_i == min_j) {
-            fprintf(stderr, "Error: min_i and min_j are the same.\n");
-            break;
         }
         if(clusters[min_i].count == 0 || clusters[min_j].count == 0) {
             fprintf(stderr, "Error: One of the clusters to merge is already merged.\n");
@@ -199,32 +190,16 @@ int main(int argc, char *argv[]) {
         
         
         
-        // for(int i = 0; i < capacity; i++) { /////DEGUB
-        //     if(clusters[i].count == 0) continue;
-        //     printf("cluster %d:\n", i);
-        //     print_cluster(&clusters[i]);
-        //     // free(clusters[i].flows);
-        // }
-        // printf("\n");
         
-        
-        
+
         for(int k = 0; k < capacity; k++) {// recalculate distances
             if(k != min_i) {
                 distance_matrix[min_i][k] = calculate_distance(&clusters[min_i], &clusters[k], params);
                 distance_matrix[k][min_i] = distance_matrix[min_i][k];
             }
-            distance_matrix[min_j][k] = -1; 
+            distance_matrix[min_j][k] = -1;
             distance_matrix[k][min_j] = -1;
         }
-        // for(int i = 0; i < capacity; i++) {
-        //     if(clusters[i].count == 0) continue; //skip merged clusters //antidegub
-        //     for(int j = 0; j < capacity; j++) {
-        //         printf("%f ", distance_matrix[i][j]);//degub
-        //     }
-        //     printf("\n");//degub
-        // }
-        
         n--;//decrease number of clusters
         
     }
