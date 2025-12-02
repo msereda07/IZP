@@ -1,20 +1,18 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include<math.h>
+#include<stdbool.h>
 
 // Define constants for array indices and parameters
 #define IP_BYTES 4
 #define PARAMS_COUNT 4
-
-#define INVALID_DISTANCE -1
 #define ARGC_FILE_ONLY 2
 #define ARGC_WITH_PARAMS 7
 
-
 typedef struct { // struct for flow
     int flow_id;
-    unsigned char src_ip[IP_BYTES]; // store IP as 4 bytes
-    unsigned char dest_ip[IP_BYTES]; // store IP as 4 bytes
+    unsigned char src_ip[IP_BYTES];
+    unsigned char dest_ip[IP_BYTES];
     int total_bytes;
     float flow_duration;
     int packet_count;
@@ -24,6 +22,7 @@ typedef struct { // struct for flow
 typedef struct { // struct for cluster
     Flow *flows;
     int count;
+    int countOld;
 }Cluster;
 
 typedef struct {
@@ -33,9 +32,11 @@ typedef struct {
     float WT;
     float WD;
     float WS;
+    int flowsCount; // total number of flows
 }Params;
+Params params;
 
-
+// -----------------------------MACROS FOR MEMORY MANAGEMENT-----------------------------
 enum MemoryAction {
     Allocate=0,
     Reallocate=1
@@ -66,226 +67,155 @@ void *ManageMemory(enum MemoryAction action, void *ptr, size_t size, const char 
 #define ALLOCATE(size) ManageMemory(Allocate, NULL, size, __FILE__, __LINE__)
 #define REALLOCATE(var, size) ManageMemory(Reallocate, var ,size, __FILE__, __LINE__)
 
+// -----------------------------ERRORS-----------------------
+
 void UsageError(char *fileName, char *msg){
-    fprintf(stderr, "Wrong Usage\n
-        Usage: %s SOUBOR [N WB WT WD WS]\n
-        %s \n",fileName, msg);
+    fprintf(stderr, "Wrong Usage\n Usage: %s SOUBOR [N WB WT WD WS]\n %s \n",fileName, msg);
+    exit(1);
+}
+void fileError(char *fileName, char *msg){
+    fprintf(stderr, "File Error: %s - %s\n", fileName, msg);
     exit(1);
 }
 
 
 
 
-
+void handleArgs(int argc, char *argv[]) {
+    char *fileName = argv[0];
+    if(argc < ARGC_FILE_ONLY) 
+        UsageError(fileName, "No file specified");
+    
+    params.FileName = argv[1];
+    params.N = -1;
+    params.WB = 1.0;
+    params.WT = 1.0;
+    params.WD = 1.0;
+    params.WS = 1.0;
+    params.flowsCount = 0;
+    
+    if(argc > ARGC_FILE_ONLY && argc < ARGC_WITH_PARAMS) 
+        UsageError(fileName, "Not enough parameters");
+    
+    if(argc == ARGC_WITH_PARAMS) {
+        #define PARAMS_N_INDEX 2
+        params.N = atoi(argv[PARAMS_N_INDEX]);
+        if(params.N <= 0) {
+            UsageError(fileName, "N must be a positive integer");
+        }
+        float *weights[] = {&params.WB, &params.WT, &params.WD, &params.WS};
+        for(int i = 1; i <= PARAMS_COUNT; i++) {
+            *weights[i-1] = atof(argv[PARAMS_N_INDEX + i]);
+        }
+    }
+}
 // Read flows from file into allocated memory
-Flow *readFlows(FILE *file, int flowsSize) { 
-    Flow *flows = ALLOCATE(flowsSize * sizeof(Flow));// allocate memory for flows
-
-    // Read each flow from file
-    for(int i = 0; i < flowsSize; i++) {
-        Flow temp;
-        // Define IP index constants for parsing
-        #define IP_INDEX_0 0
-        #define IP_INDEX_1 1
-        #define IP_INDEX_2 2
-        #define IP_INDEX_3 3
-
-        // Parse flow data: id, src_ip, dest_ip, bytes, duration, packets, interarrival_time
-        int result = fscanf(file,
-                           "%d %hhu.%hhu.%hhu.%hhu %hhu.%hhu.%hhu.%hhu %d %f %d %f",
-                            &temp.flow_id,
-                            &temp.src_ip[IP_INDEX_0], 
-                            &temp.src_ip[IP_INDEX_1], 
-                            &temp.src_ip[IP_INDEX_2], 
-                            &temp.src_ip[IP_INDEX_3],
-                            &temp.dest_ip[IP_INDEX_0], 
-                            &temp.dest_ip[IP_INDEX_1], 
-                            &temp.dest_ip[IP_INDEX_2], 
-                            &temp.dest_ip[IP_INDEX_3],
-                            &temp.total_bytes,
-                            &temp.flow_duration,
-                            &temp.packet_count,
-                            &temp.avg_int_arr_time);
-        if (result == EOF) { //exit on EOF
-            fprintf(stderr, "Unexpected end of file while reading flows\n");
-            break;
-        }
-        flows[i] = temp;// Store parsed flow in array
+Flow readFlow(FILE *file) { 
+    Flow flow;
+    // Define IP index constants for parsing
+    #define IP_INDEX_0 0
+    #define IP_INDEX_1 1
+    #define IP_INDEX_2 2
+    #define IP_INDEX_3 3
+    // Parse flow data: id, src_ip, dest_ip, bytes, duration, packets, interarrival_time
+    int result = fscanf(file,
+                       "%d %hhu.%hhu.%hhu.%hhu %hhu.%hhu.%hhu.%hhu %d %f %d %f",
+                        &flow.flow_id,
+                        &flow.src_ip[IP_INDEX_0], 
+                        &flow.src_ip[IP_INDEX_1], 
+                        &flow.src_ip[IP_INDEX_2], 
+                        &flow.src_ip[IP_INDEX_3],
+                        &flow.dest_ip[IP_INDEX_0], 
+                        &flow.dest_ip[IP_INDEX_1], 
+                        &flow.dest_ip[IP_INDEX_2], 
+                        &flow.dest_ip[IP_INDEX_3],
+                        &flow.total_bytes,
+                        &flow.flow_duration,
+                        &flow.packet_count,
+                        &flow.avg_int_arr_time);
+    if (result == EOF) { //exit on EOF
+        fileError("", "reading flow(EOF)");
     }
-    return flows;
+    return(flow);
 }
-
-// Create initial clusters with one flow each
-Cluster *createClusters(Flow *flows, int flowsSize) {
-    Cluster *clusters = ALLOCATE(flowsSize * sizeof(Cluster));// allocate memory for clusters
-
-    // Initialize clusters (1 cluster = 1 flow)
-    for(int i = 0; i < flowsSize; i++) {
-        clusters[i].flows = ALLOCATE(sizeof(Flow));// allocate memory for flows in cluster
-        clusters[i].flows[0] = flows[i];
-        clusters[i].count = 1;
-    }
-    return clusters;
-}
-
-//Free all memory allocated for clusters
-void freeClusters(Cluster *clusters, int flowsSize) {
-    if(clusters != NULL) {
-        for(int i = 0; i < flowsSize; i++) {
-            if(clusters[i].flows != NULL) {
-                free(clusters[i].flows);
-                clusters[i].flows = NULL;
-            }
-        }
-        free(clusters);
-        clusters = NULL;
-    }
-}
+// -------- DISTANCE CALCULATIONS --------
 
 // Calculate weighted Euclidean distance between two clusters
-float calculateDistance(Cluster *a, Cluster *b,
-                        Params *parsedParams) {
-    // Return invalid if cluster is empty
-    if(a->count == 0 || b->count == 0) {
-        return INVALID_DISTANCE;
+float getAvgPacketLength(Flow flow){
+    return flow.packet_count > 0 ? (float)flow.total_bytes / flow.packet_count : 0.0f;
+}
+float calculateDistance4Flows(Flow a, Flow b){
+    int b_diff = a.total_bytes - b.total_bytes;
+    float t_diff = a.flow_duration - b.flow_duration;
+    float avg_t_diff = a.avg_int_arr_time - b.avg_int_arr_time;
+    float avg_p_length_diff = getAvgPacketLength(a) - getAvgPacketLength(b);
+    
+    return sqrtf(params.WB * b_diff * b_diff +
+                 params.WT * t_diff * t_diff +
+                 params.WD * avg_t_diff * avg_t_diff +
+                 params.WS * avg_p_length_diff * avg_p_length_diff);
+}
+void recalculateDistance4Clusters(Cluster *clusters, int pos[2] ,float **matrix) {
+    Cluster a = clusters[pos[0]];
+    Cluster b = clusters[pos[1]];
+    
+    if(a.count == 0 || b.count == 0) {
+        matrix[pos[0]][pos[1]] = INFINITY;
+        return;
     }
 
-    // Iterate through all flows in cluster a
-    float avr_distance = 0;
-    for(int i = 0; i < a->count; i++) {
-        // Iterate through all flows in cluster b
-        float a_avr_dist = 0;
-        for(int j = 0; j < b->count; j++) {
-            int byte_diff = a->flows[i].total_bytes -
-                           b->flows[j].total_bytes;
-            
-            float time_diff = a->flows[i].flow_duration -
-                             b->flows[j].flow_duration;
-            // Calculate interarrival time difference
-            float avg_t_diff = a->flows[i].avg_int_arr_time -
-                              b->flows[j].avg_int_arr_time;
-            // Calculate difference in average packet lengths
-            float avg_packet_length_diff = 
-                a->flows[i].total_bytes / a->flows[i].packet_count -
-                b->flows[j].total_bytes / b->flows[j].packet_count;
-            // Compute weighted Euclidean distance
-            float result = sqrtf((parsedParams->WB * 
-                            byte_diff * byte_diff) +
-                         (parsedParams->WT * 
-                            time_diff * time_diff) +
-                         (parsedParams->WD * 
-                            avg_t_diff * avg_t_diff) +
-                         (parsedParams->WS * 
-                            avg_packet_length_diff * avg_packet_length_diff));
-            a_avr_dist += result;
-        }
-        //caculate average distance from a flow to all B flows
-        avr_distance += a_avr_dist / b->count; 
-    }
-    //calculate average distance from all A flows to all B flows
-    return avr_distance / a->count; 
-}
-
-// Create and fill distance matrix for all cluster pairs
-float **createDistanceMatrix(Cluster *clusters, int flowsSize,
-                            Params *parsedParams) {
-    // Allocate memory for distance matrix
-    float **distance_matrix = ALLOCATE(flowsSize * sizeof(float *));
-    for(int i = 0; i < flowsSize; i++) { 
-        distance_matrix[i] = ALLOCATE(flowsSize * sizeof(float));
-    }
-
-    // Now fill the matrix after all allocations are done
-    for(int i = 0; i < flowsSize; i++) {
-        // Set distance to self to invalid distance
-        distance_matrix[i][i] = INVALID_DISTANCE;
-        for(int j = i + 1; j < flowsSize; j++) {
-            // Fill upper triangle with calculated distances
-            distance_matrix[i][j] =
-                calculateDistance(&clusters[i], &clusters[j], parsedParams);
-            // Mirror to lower triangle
-            distance_matrix[j][i] = distance_matrix[i][j];
+    float sum = matrix[pos[0]][pos[1]] * (a.countOld * b.countOld); // previous sum
+    for(int i = a.countOld; i < a.count; i++) {
+        for(int j = 0; j < b.count; j++) {
+            sum += calculateDistance4Flows(a.flows[i], b.flows[j]);
         }
     }
-    return distance_matrix;
+    // node->sum += sum; 
+    matrix[pos[0]][pos[1]] = sum / ( a.count * b.count );
 }
-float **recalculateDistances4Cluster(Cluster *clusters, int flowsSize,
-                            int *min_posID,
-                            float **distance_matrix,
-                            Params *parsedParams) {
-    // Recalculate entire distance matrix
-    for(int i = 0; i < flowsSize; i++) {// recalculate distances
-        if(i != min_posID[0]) {
-            distance_matrix[min_posID[0]][i] = calculateDistance(&clusters[min_posID[0]], &clusters[i], parsedParams);
-            distance_matrix[i][min_posID[0]] = distance_matrix[min_posID[0]][i];
-        }
-        distance_matrix[min_posID[1]][i] = -1; 
-        distance_matrix[i][min_posID[1]] = -1;
-    }
-    // for(int i = 0; i < flowsSize; i++) {
-    //     distance_matrix[i][i] = INVALID_DISTANCE; // diagonal
-    //     for(int j = i + 1; j < flowsSize; j++) {
-    //         distance_matrix[i][j] =
-    //             calculateDistance(&clusters[i], &clusters[j], parsedParams);
-    //         // Mirror to lower triangle
-    //         distance_matrix[j][i] = distance_matrix[i][j];
-    //     }
-    // }
-    return distance_matrix;
-}
-void printDistanceMatrix(float **distance_matrix, int flowsSize) {
-    printf("Distance Matrix:\n");
-    for(int i = 0; i < flowsSize; i++) {
-        for(int j = 0; j < flowsSize; j++) {
-            if(distance_matrix[i][j] == INVALID_DISTANCE) {
-                printf("INF ");
-            } else {
-                printf("%.2f ", distance_matrix[i][j]);
+void recalculateMatrix4Clusters(Cluster *clusters, int pos[2] ,float **matrix) {
+    //pos(merged cluster, empty cluster)
+    for(int i = 0; i < params.flowsCount; i++) {
+        if(i != pos[0] && i != pos[1]) {
+            if(i < pos[0]) {
+                recalculateDistance4Clusters(clusters, (int[]){i, pos[0]}, matrix);
+            }else{
+                recalculateDistance4Clusters(clusters, (int[]){pos[0], i}, matrix);
             }
         }
-        printf("\n");
-    }
-}
-
-// Free all memory allocated for distance matrix
-void freeDistanceMatrix(float **distance_matrix, int flowsSize) {
-    // Free each row of the matrix
-    if(distance_matrix != NULL) {
-        for(int i = 0; i < flowsSize; i++) {
-            if(distance_matrix[i] != NULL) {
-                free(distance_matrix[i]);
-                distance_matrix[i] = NULL;
-            }
+        // if(i < pos[0]) {
+        //     recalculateDistance4Clusters(clusters, (int[]){i, pos[0]}, matrix);
+        // }else if(i > pos[0] && i != pos[1]) {
+        //     recalculateDistance4Clusters(clusters, (int[]){pos[0], i}, matrix);
+        // }
+        if(i < pos[1]) {
+            matrix[i][pos[1]] = INFINITY; // mark as empty
+        }else{
+            matrix[pos[1]][i] = INFINITY; // mark as empty
         }
-        // Free the array of pointers
-        free(distance_matrix);
-        distance_matrix = NULL;
     }
 }
-
+// -------- MATRIX OPERATIONS --------
 // Find the two nearest clusters and return their indices
-int *findNearestClustersIDs(Cluster *clusters, int flowsSize,
-                        float **distance_matrix) {
+int *findMinInMatrix(float **matrix, int size) {
     // Allocate array for two indices
-    float min_distance = INVALID_DISTANCE;
+    float min_distance = INFINITY;
     int *min_pos = ALLOCATE(2 * sizeof(int));
-    // Initialize positions to zero
     min_pos[0] = 0;
-    min_pos[1] = 0;
-    // Search for minimum distance pair
-    for(int i = 0; i < flowsSize; i++) {
-        if(clusters[i].count == 0) {
+    min_pos[1] = 1;
+    
+    
+    for(int i = 0; i < size; i++) {
+        if(matrix[i][i] == 0) {
             continue; // skip merged clusters
         }
-        for(int j = i + 1; j < flowsSize; j++) {
-            if(clusters[j].count == 0) {
+        for(int j = i + 1; j < size; j++) {
+            if(matrix[j][j] == 0) {
                 continue; // skip merged clusters
             }
             // Check if this is new minimum distance
-            if((distance_matrix[i][j] < min_distance ||
-                min_distance == INVALID_DISTANCE) &&
-                distance_matrix[i][j] != INVALID_DISTANCE) {
-                min_distance = distance_matrix[i][j];
+            if(matrix[i][j] < min_distance){
+                min_distance = matrix[i][j];
                 min_pos[0] = i;
                 min_pos[1] = j;
             }
@@ -295,13 +225,19 @@ int *findNearestClustersIDs(Cluster *clusters, int flowsSize,
 }
 
 // Merge cluster b into cluster a and mark b as empty
-void mergeClusters(Cluster *a, Cluster *b) {
+void mergeClusters(Cluster *clusters, int pos[2]) {
+    Cluster *a = &clusters[pos[0]];
+    Cluster *b = &clusters[pos[1]];
+
+    a->countOld = a->count; // Store old count of cluster a
+    b->countOld = b->count; // Store old count of cluster b
     a->count += b->count;// Update cluster a count
+    // b->count = 0; // Mark cluster b as empty
 
     // Reallocate memory for merged flows
     a->flows = REALLOCATE(a->flows, (a->count) * sizeof(Flow));
     
-    for(int i = 0; i < b->count; i++) {// Copy flows from cluster b to cluster a
+    for(int i = 0; i < b->count; i++) {// Copy flows from cluster b to cluster a-------------------------------------
         a->flows[a->count - b->count + i] = b->flows[i];
     }
     
@@ -309,151 +245,141 @@ void mergeClusters(Cluster *a, Cluster *b) {
     free(b->flows);
     b->flows = NULL; 
 }
-
-// Sort flows in cluster by flow_id using bubble sort
-void sortFlowsInCluster(Cluster *cluster) {
-    // Bubble sort for flows in cluster
+void sortFlowsInCluster(Cluster *cluster) { // 
     for(int i = 0; i < cluster->count - 1; i++) {
         for(int j = 0; j < cluster->count - i - 1; j++) {
-            // Compare flow ids and swap if needed
-            if(cluster->flows[j].flow_id >
-               cluster->flows[j + 1].flow_id) {
+            if(cluster->flows[j].flow_id > cluster->flows[j + 1].flow_id) {
                 Flow temp = cluster->flows[j];
-                cluster->flows[j] =
-                    cluster->flows[j + 1];
+                cluster->flows[j] = cluster->flows[j + 1];
                 cluster->flows[j + 1] = temp;
             }
         }
     }
 }
-
-// Sort individual clusters by first flow_id using bubble sort 
-void sortClusters(Cluster *clusters, int flowsSize) {
-    // Bubble sort for clusters
-    for(int i = 0; i < flowsSize - 1; i++) {
-        for(int j = 0; j < flowsSize - i - 1; j++) {
-            // Compare first flow ids in clusters
-            if(clusters[j].flows[0].flow_id >
-               clusters[j + 1].flows[0].flow_id) {
-                Cluster temp = clusters[j];
-                clusters[j] = clusters[j + 1];
-                clusters[j + 1] = temp;
-            }
-        }
-    }
-}
-Params *handleArgs(int argc, char *argv[]) {
-    char *fileName = argv[0];
-    if(argc < ARGC_FILE_ONLY) 
-        UsageError(fileName, "");
-    
-    Params *params = ALLOCATE(sizeof(Params));
-    // Set default values
-    params->FileName = NULL;
-    params->N = -1;
-    params->WB = 1.0;
-    params->WT = 1.0;
-    params->WD = 1.0;
-    params->WS = 1.0;
-    
-    params->FileName = argv[1];
-    if(argc > ARGC_FILE_ONLY && argc < ARGC_WITH_PARAMS) 
-        UsageError(fileName, "Not enough parameters.\n");
-    
-    if(argc == ARGC_WITH_PARAMS) {
-
-        #define PARAMS_N_INDEX 2
-        params->N = atoi(argv[PARAMS_N_INDEX]);
-        if(params->N <= 0) {
-            UsageError(fileName, "N must be a positive integer\n");
-        }
-        float *weights[] = {&params->WB, &params->WT, &params->WD, &params->WS};
-        for(int i = 0; i < PARAMS_COUNT; i++) {
-            *weights[i] = atof(argv[PARAMS_N_INDEX + 1 + i]);
-        }
-    }
-    return params;
-}
-void printClustersWithSortedFlows(Cluster *clusters, int flowsSize) {
+void printClustersWithSortedFlows(Cluster *clusters_ptr) {
     printf("Clusters:\n");
     int cluster_index = 0;
     // Print all clusters with member flows
-    for(int i = 0; i < flowsSize; i++) {
-        if(clusters[i].count == 0) {
+    for(int i = 0; i < params.flowsCount; i++) {
+        if(clusters_ptr[i].count == 0) {
             continue; // skip empty clusters
         }
         printf("cluster %d: ", cluster_index++);
         // Sort flows in cluster if multiple flows
-        if(clusters[i].count > 1) {
-            sortFlowsInCluster(&clusters[i]);
+        if(clusters_ptr[i].count > 1) {
+            sortFlowsInCluster(&clusters_ptr[i]);
         }
         // Print all flow ids in cluster
-        for(int j = 0; j < clusters[i].count; j++) {
-            printf("%d ", clusters[i].flows[j].flow_id);
+        for(int j = 0; j < clusters_ptr[i].count; j++) {
+            printf("%d ", clusters_ptr[i].flows[j].flow_id);
         }
         printf("\n");
     }
 }
 
-void performClustering(Cluster *clusters, int flowsSize, 
-                        float **distance_matrix, Params *parsedParams) {
-    int n = flowsSize;
-    while(n > parsedParams->N) {
-        // printDistanceMatrix(distance_matrix, flowsSize);
-        int *min_pos = findNearestClustersIDs(clusters, flowsSize, distance_matrix);
-        mergeClusters(&clusters[min_pos[0]], &clusters[min_pos[1]]);
-        recalculateDistances4Cluster(clusters, flowsSize, min_pos, distance_matrix, parsedParams);
-        free(min_pos);
-        n--;
+void initClustersAndMatrix(Cluster *clusters, float **matrix, FILE *file){
+    clusters = ALLOCATE(params.flowsCount * sizeof(Cluster));
+    matrix = ALLOCATE(params.flowsCount * sizeof(float*));
+    for(int i = 0; i < params.flowsCount; i++) {
+        // Allocate row i of matrix
+        matrix[i] = ALLOCATE(params.flowsCount * sizeof(float));
+        
+        // Initialize matrix row to INFINITY
+        for(int k = 0; k < params.flowsCount; k++) {
+            matrix[i][k] = INFINITY;
+        }
+
+        /* initialize cluster i */
+        clusters[i].flows = ALLOCATE(1 * sizeof(Flow));
+        clusters[i].flows[0] = readFlow(file);
+        clusters[i].count = 1;
+        clusters[i].countOld = 0;
+
+        // Calculate distances between cluster i and all previous clusters
+        for(int j = 0; j < i; j++){
+            int pos[2] = {j, i};
+            recalculateDistance4Clusters(clusters, pos, matrix);
+        }
     }
 }
 
+void freeClusters(Cluster *clusters) {
+    if(clusters != NULL) {
+        for(int i = 0; i < params.flowsCount; i++) {
+            if(clusters[i].flows != NULL) {
+                free(clusters[i].flows);
+                clusters[i].flows = NULL;
+            }
+        }
+        free(clusters);
+        clusters = NULL;
+    }
+}   
+// void freeDistanceMatrix(float **matrix) {
+//     if(matrix != NULL) {
+//         for(int i = 0; i < params.flowsCount; i++) {
+//             if(matrix[i] != NULL) {
+//                 free(matrix[i]);
+//             }
+//         }
+//         free(matrix);
+//     }
+// }
+void freeDistanceMatrix(float **matrix) {
+    if(matrix != NULL) {
+        for(int i = 0; i < params.flowsCount; i++) {
+            if(matrix[i] != NULL) {
+                free(matrix[i]);
+            }
+        }
+        free(matrix);
+    }
+}
 int main(int argc, char *argv[]) {
     // char *filename;
-    Params *parsedParams = handleArgs(argc, argv);
-
-    int flowsSize;
-    FILE *file = fopen(parsedParams->FileName, "r");
-
-    if (file == NULL) { // file opening error handling
-        perror("Error opening file");
-        return 1;
+    handleArgs(argc, argv);
+    FILE *file = fopen(params.FileName, "r");
+    if (file == NULL) {
+        fileError(params.FileName, "cannot open");
     }
-    if(fscanf(file, "count=%d", &flowsSize) != 1 ||
-       flowsSize <= 0) {
-        fprintf(stderr, "Error reading count from file\n");
+    
+    if(fscanf(file, "count=%d", &params.flowsCount) != 1 || params.flowsCount <= 0) {
         fclose(file);
-        return 1;
+        fileError(params.FileName, "invalid count");
     }
-    // Set initial N to total flows
-    if(parsedParams->N == -1) parsedParams->N = flowsSize;
+    Cluster *clusters = NULL;
+    if(params.N == -1) params.N = params.flowsCount; // default N = number of flows
+    if(params.N == 1) { // `all flows into one cluster
+        clusters = ALLOCATE(sizeof(Cluster));
+        clusters->flows = ALLOCATE(params.flowsCount * sizeof(Flow));
+        clusters->count = params.flowsCount;
+        for(int i = 0; i < params.flowsCount; i++) {
+            clusters->flows[i] = readFlow(file);
+        }
+        fclose(file);
+        
+        // printClustersWithSortedFlows(clusters);
+    }else{
+        float **distanceMatrix = NULL;
+        initClustersAndMatrix(clusters, distanceMatrix, file);
+        fclose(file);
+        int current_clusters = params.flowsCount;
+        while(current_clusters > params.N) {
+            int *min_posID = findMinInMatrix(distanceMatrix, params.flowsCount); // {N*N-1/2}
+            // int aCountOld = clusters[min_posID[0]].count;
+            // int bCountOld = clusters[min_posID[1]].count;
 
-    Flow *flows = readFlows(file, flowsSize);
-
-    fclose(file);
-
-    // Create initial clusters
-    Cluster *clusters = createClusters(flows, flowsSize);
-    // Flows are now in clusters so free original array
-    free(flows);
-
-    // Create distance matrix for clustering
-    float **distance_matrix = createDistanceMatrix(clusters, flowsSize,
-                                                  parsedParams);
-
-    performClustering(clusters, flowsSize, distance_matrix, 
-                                                  parsedParams);
-    
-    // Sort clusters if all flows separate
-    if(parsedParams->N == flowsSize) {
-        sortClusters(clusters, flowsSize);
+            mergeClusters(clusters, min_posID);
+            recalculateMatrix4Clusters(clusters, min_posID ,distanceMatrix); // {N}
+            free(min_posID);
+            current_clusters--;
+            //merge clusters
+        }
+        
+        freeDistanceMatrix(distanceMatrix);
+        // free(clusters);
     }
-    // Print results
-    printClustersWithSortedFlows(clusters, flowsSize);
-    
-    // Free all allocated memory
-    free(parsedParams);
-    freeDistanceMatrix(distance_matrix, flowsSize);
-    freeClusters(clusters, flowsSize);
+    printClustersWithSortedFlows(clusters);
+    freeClusters(clusters);
     return 0;
 }
