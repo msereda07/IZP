@@ -19,7 +19,7 @@ if ! [ -f keyfilter1.c ]; then
 fi
 
 # compile SUT
-gcc -std=c11 -Wall -Wextra -o keyfilter keyfilter5.c || die "Compilation failed."
+gcc -std=c11 -Wall -Wextra -o keyfilter keyfilter1.c || die "Compilation failed."
 
 # $1 file to be redirected to stdin
 # $2 file with expected content of stdout

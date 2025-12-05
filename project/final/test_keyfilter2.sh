@@ -15,7 +15,7 @@ GREEN='\033[0;32m'
 NC='\033[0m' # No Color
 
 # Compile the program
-gcc -std=c11 -Wall -Wextra -Werror keyfilter5.c -o keyfilter
+gcc -std=c11 -Wall -Wextra -Werror keyfilter6.c -o keyfilter
 
 run_test() {
 	input_file=$1
@@ -106,11 +106,11 @@ echo -e "Brno\nBrnovice\n" > test_07.txt
 run_test "test_07.txt" "brno" 'Found: BRNO
 Enable: V' # I hate this but it works
 
-# rm test_07.txt
+rm test_07.txt
 rm test_06.txt
 rm test_05.txt
 rm test_04.txt
-# rm test_03.txt
+rm test_03.txt
 rm test_02.txt
 rm test_01.txt
 sh test.sh
