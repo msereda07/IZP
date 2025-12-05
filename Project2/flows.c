@@ -147,6 +147,13 @@ int readFlow(FILE *file, Flow *flow) {
   if (result != EXPECTED_FIELDS) {
     return ERROR(FileError);
   }
+  // check for invalid IP values
+  #define MAX_IP_VALUE 255
+  for (int i = 0; i < IP_BYTES; i++) {
+    if (src_ips[i] > MAX_IP_VALUE || dest_ips[i] > MAX_IP_VALUE) {
+      return ERROR(FileError);   
+    }
+  }
   //check for negative values
   if (flow->total_bytes < 0 || flow->flow_duration < 0 ||
       flow->packet_count < 0 || flow->avg_int_arr_time < 0) {
@@ -169,7 +176,7 @@ float getAvgPacketLength(Flow flow) {
 // calculate weighted euclidean distance between two flows
 float calcDist4Flows(Flow a, Flow b, Weights weights) {
   // calculate differences
-  int db = a.total_bytes - b.total_bytes;
+  float db = a.total_bytes - b.total_bytes;
   float dt = a.flow_duration - b.flow_duration;
   float daiat = a.avg_int_arr_time - b.avg_int_arr_time;
   float dapl = getAvgPacketLength(a) - getAvgPacketLength(b);
@@ -190,7 +197,7 @@ float getDistance(float *matrix, int i, int j, int size) {
     i = j;
     j = t;
   }
-  return matrix[i * size + j];
+  return matrix[(size_t)i * size + j];
 }
 // Helper function to set distance in matrix symmetrically
 void setDistance(float *matrix, int i, int j, int size, float value) {
@@ -199,13 +206,13 @@ void setDistance(float *matrix, int i, int j, int size, float value) {
     i = j;
     j = t;
   }
-  matrix[i * size + j] = value;
+  matrix[(size_t)i * size + j] = value;
 }
 // Helper: fill distance matrix for cluster i and check for duplicates
 int fillDistanceMatrix(Cluster *clusters, Flow *flows, float *matrix, int i,
                        Params *params) {
   int fc = params->flowsCount;
-  matrix[i * fc + i] = INFINITY;
+  matrix[(size_t)i * fc + i] = INFINITY;
   for (int j = 0; j < i; j++) {
     // Check for duplicate flow_id
     if (flows[i].flow_id == flows[j].flow_id) {
@@ -268,7 +275,7 @@ int init(Cluster **clusters_ptr, float **matrix_ptr, Flow **flows_ptr,
 
   // Allocate memory for all structures
   *clusters_ptr = malloc(fc * sizeof(Cluster));
-  *matrix_ptr = malloc(fc * fc * sizeof(float));
+  *matrix_ptr = malloc((size_t)fc * fc * sizeof(float));
   *flows_ptr = malloc(fc * sizeof(Flow));
 
   if (*clusters_ptr == NULL || *matrix_ptr == NULL || *flows_ptr == NULL) {
