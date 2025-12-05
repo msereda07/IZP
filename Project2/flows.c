@@ -143,11 +143,14 @@ int readFlow(FILE *file, Flow *flow) {
                       &src_ips[3], &dest_ips[0], &dest_ips[1], &dest_ips[2],
                       &dest_ips[3], &flow->total_bytes, &flow->flow_duration,
                       &flow->packet_count, &flow->avg_int_arr_time);
-  if (result != 13) { // Should read exactly 13 fields
+  #define EXPECTED_FIELDS 13
+  if (result != EXPECTED_FIELDS) {
     return ERROR(FileError);
   }
-  if (result == EOF) {
-    return ERROR(FileError);
+  //check for negative values
+  if (flow->total_bytes < 0 || flow->flow_duration < 0 ||
+      flow->packet_count < 0 || flow->avg_int_arr_time < 0) {
+    return ERROR(InvalidFlow);
   }
   for (int i = 0; i < IP_BYTES; i++) { // convert int to char
     flow->src_ip[i] = (unsigned char)src_ips[i];
@@ -175,6 +178,7 @@ float calcDist4Flows(Flow a, Flow b, Weights weights) {
                weights.WD * daiat * daiat + weights.WS * dapl * dapl);
 }
 // -----------------------------HELPERS----------------------
+
 // helper function to find minimum of two floats
 float min(float a, float b) { return a < b ? a : b; }
 // Helper function to access distance matrix symmetrically (upper triangle)
@@ -197,6 +201,23 @@ void setDistance(float *matrix, int i, int j, int size, float value) {
   }
   matrix[i * size + j] = value;
 }
+// Helper: fill distance matrix for cluster i and check for duplicates
+int fillDistanceMatrix(Cluster *clusters, Flow *flows, float *matrix, int i,
+                       Params *params) {
+  int fc = params->flowsCount;
+  matrix[i * fc + i] = INFINITY;
+  for (int j = 0; j < i; j++) {
+    // Check for duplicate flow_id
+    if (flows[i].flow_id == flows[j].flow_id) {
+      return ERROR(InvalidFlow);
+    }
+    float dist = calcDist4Flows(flows[i], flows[j], params->weights);
+    setDistance(matrix, i, j, fc, dist);
+    if (dist < getDistance(matrix, i, clusters[i].minDistClusterId, fc))
+      clusters[i].minDistClusterId = j;
+  }
+  return 0;
+}
 // Helper function to free clusters
 void freeClusters(Cluster *clusters, int size) {
   if (clusters != NULL) {
@@ -210,6 +231,18 @@ void freeClusters(Cluster *clusters, int size) {
     clusters = NULL;
   }
 }
+void freeAll(Cluster *clusters, int fc, float *matrix, Flow *flows) {
+  if (clusters != NULL) {
+    freeClusters(clusters, fc);
+  }
+  if (matrix != NULL) {
+    free(matrix);
+  }
+  if (flows != NULL) {
+    free(flows);
+  }
+}
+
 // -----------------------------INITIALIZATION----------------------
 // initialize clusters and matrix
 int init(Cluster **clusters_ptr, float **matrix_ptr, Flow **flows_ptr,
@@ -224,6 +257,12 @@ int init(Cluster **clusters_ptr, float **matrix_ptr, Flow **flows_ptr,
     return ERROR(FileError);
   }
   params->flowsCount = fc;
+  
+  // Validate N is not greater than flowsCount
+  if (params->N > fc) {
+    fclose(file);
+    return ERROR(InvalidN);
+  }
   if (params->N == -1)
     params->N = fc;
 
@@ -233,19 +272,14 @@ int init(Cluster **clusters_ptr, float **matrix_ptr, Flow **flows_ptr,
   *flows_ptr = malloc(fc * sizeof(Flow));
 
   if (*clusters_ptr == NULL || *matrix_ptr == NULL || *flows_ptr == NULL) {
-    free(*flows_ptr);
-    free(*matrix_ptr);
-    free(*clusters_ptr);
+    freeAll(*clusters_ptr, fc, *matrix_ptr, *flows_ptr);
     fclose(file);
     return ERROR(MemoryError);
   }
 
   for (int i = 0; i < fc; i++) {
     if (readFlow(file, &(*flows_ptr)[i]) != 0) {
-      // Clean up before returning
-      freeClusters(*clusters_ptr, fc);
-      free(*flows_ptr);
-      free(*matrix_ptr);
+      freeAll(*clusters_ptr, fc, *matrix_ptr, *flows_ptr);
       fclose(file);
       return ERROR(FileError);
     }
@@ -255,30 +289,30 @@ int init(Cluster **clusters_ptr, float **matrix_ptr, Flow **flows_ptr,
     (*clusters_ptr)[i].size = 2;
     (*clusters_ptr)[i].flows = malloc((*clusters_ptr)[i].size * sizeof(Flow *));
     if ((*clusters_ptr)[i].flows == NULL) {
-      // Clean up before returning
-      freeClusters(*clusters_ptr, fc);
-      free(*flows_ptr);
-      free(*matrix_ptr);
+      freeAll(*clusters_ptr, fc, *matrix_ptr, *flows_ptr);
       fclose(file);
       return ERROR(MemoryError);
     }
     (*clusters_ptr)[i].flows[0] = &(*flows_ptr)[i];
     (*clusters_ptr)[i].minFlowId = (*flows_ptr)[i].flow_id;
 
-    // set diagonal to infinity
-    (*matrix_ptr)[i * fc + i] = INFINITY;
-    // calculate distances and update minid
-    for (int j = 0; j < i; j++) {
-      float dist =
-          calcDist4Flows((*flows_ptr)[i], (*flows_ptr)[j], params->weights);
-      setDistance(*matrix_ptr, i, j, fc, dist);
-      // update minid
-      if (dist < getDistance(*matrix_ptr, i,
-                             (*clusters_ptr)[i].minDistClusterId, fc)) {
-        (*clusters_ptr)[i].minDistClusterId = j;
-      }
+    // Fill distance matrix, update minDistClusterId, and check duplicates
+    int result = fillDistanceMatrix(*clusters_ptr, *flows_ptr, *matrix_ptr, i, params);
+    if (result != 0) {
+      freeAll(*clusters_ptr, fc, *matrix_ptr, *flows_ptr);
+      fclose(file);
+      return result;
     }
   }
+  
+  // Check for extra data after declared count
+  int dummy;
+  if (fscanf(file, "%d", &dummy) != EOF) {
+    freeAll(*clusters_ptr, fc, *matrix_ptr, *flows_ptr);
+    fclose(file);
+    return ERROR(FileError);
+  }
+  
   fclose(file);
   return 0;
 }
@@ -308,15 +342,14 @@ void sortClustersByMinFlowId(Cluster **clusters_ptr, int n) {
   }
 }
 
-//-----------------------------PRINTING----------------------
+//-----------------------------OUTPUT----------------------
 // print clusters with sorted flows
-int printClustersWithSortedFlows(Cluster *clusters_ptr, int fc, int size) {
+int printClustersWithSort(Cluster *clusters_ptr, int fc, int size) {
   printf("Clusters:\n");
 
   // create array without empty clusters
   Cluster **active_clusters = malloc(size * sizeof(Cluster *));
   if (active_clusters == NULL) {
-    freeClusters(clusters_ptr, fc);
     return ERROR(MemoryError);
   }
   int idx = 0;
@@ -328,14 +361,14 @@ int printClustersWithSortedFlows(Cluster *clusters_ptr, int fc, int size) {
 
   sortClustersByMinFlowId(active_clusters, size);
 
-  //print sorted clusters
+  // print sorted clusters
   for (int i = 0; i < size; i++) {
     printf("cluster %d: ", i);
 
     if (active_clusters[i]->count > 1)
       sortFlowsInCluster(active_clusters[i]);
 
-    //print sorted flows
+    // print sorted flows
     for (int j = 0; j < active_clusters[i]->count; j++)
       printf("%d ", active_clusters[i]->flows[j]->flow_id);
 
@@ -484,9 +517,7 @@ int main(int argc, char *argv[]) {
 
     // 2. Merge clusters
     if ((result = mergeClusters(&clusters, IDa, IDb)) != 0) {
-      freeClusters(clusters, fc);
-      free(distanceMatrix);
-      free(flows);
+      freeAll(clusters, fc, distanceMatrix, flows);
       return result; // error during merge
     }
     current_clusters--;
@@ -498,13 +529,10 @@ int main(int argc, char *argv[]) {
     updateMinids(clusters, distanceMatrix, fc, IDa, IDb);
   }
 
-  free(distanceMatrix);
-  if((result=printClustersWithSortedFlows(clusters, fc, parsedParams.N))!=0){
-    // freeClusters(clusters, fc);
-    free(flows);
+  if ((result = printClustersWithSort(clusters, fc, parsedParams.N)) != 0) {
+    freeAll(clusters, fc, distanceMatrix, flows);
     return result;
   }
-  freeClusters(clusters, fc);
-  free(flows);
+  freeAll(clusters, fc, distanceMatrix, flows);
   return 0;
 }
