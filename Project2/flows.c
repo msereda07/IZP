@@ -1,6 +1,6 @@
 /*
 IZP 2025/26 proj2: Flows clustering
-@author: Msereda07
+@author: msereda07(xseredm00)
 @version: 2.2(single linkage with cache)
 @date: 2025-12-05
 */
