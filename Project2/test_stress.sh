@@ -82,14 +82,12 @@ echo -e "${BLUE}${BOLD}      HIGH-PERFORMANCE STRESS TEST SUITE (GRID)       ${N
 echo -e "${BLUE}${BOLD}======================================================${NC}"
 echo -e "Max Parallel Jobs: ${BOLD}$MAX_JOBS${NC}"
 
-# Compile
-echo -ne "Compiling... "
-cc -std=c11 -Wall -Wextra -Werror -pedantic flows.c -o flows -lm -O3
-if [ $? -ne 0 ]; then
-    echo -e "${RED}FAIL${NC}"
+BIN="./flows"
+
+if [ ! -f "$BIN" ]; then
+    echo -e "${RED}Soubor $BIN nenalezen (spusť z rootu projektu).${NC}"
     exit 1
 fi
-echo -e "${GREEN}OK${NC}"
 
 # Grid Definitions
 FLOW_COUNTS=(100 500 1000 2000 5000)
