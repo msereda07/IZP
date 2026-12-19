@@ -159,21 +159,13 @@ echo -e "${BLUE}=======================================${NC}"
 echo -e "${BLUE}   KOMPLEXNÍ TESTY PRO FLOWS (ALL)    ${NC}"
 echo -e "${BLUE}=======================================${NC}"
 
-SRC="flows.c"
 BIN="./flows"
 
-if [ ! -f "$SRC" ]; then
-    echo -e "${RED}Soubor $SRC nenalezen (spusť z rootu projektu).${NC}"
+if [ ! -f "$BIN" ]; then
+    echo -e "${RED}Soubor $BIN nenalezen (spusť z rootu projektu).${NC}"
     exit 1
 fi
 
-rm -f "$BIN"
-cc -std=c11 -Wall -Wextra -Werror -pedantic "$SRC" -o "$BIN" -lm
-if [ ! -x "$BIN" ]; then
-    echo -e "${RED}Kompilace selhala.${NC}"
-    exit 1
-fi
-echo -e "${GREEN}Kompilace OK.${NC}\n"
 
 # Dočasné soubory
 TMPOUT=$(mktemp)

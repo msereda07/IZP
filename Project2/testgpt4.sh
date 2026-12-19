@@ -135,13 +135,13 @@ echo -e "${BLUE}      KOMPLEXNÍ TESTY PRO FLOWS        ${NC}"
 echo -e "${BLUE}=======================================${NC}"
 
 # 1. KOMPILACE
-rm -f flows
-cc -std=c11 -Wall -Wextra -Werror -pedantic flows.c -o flows -lm -g
-if [ ! -f ./flows ]; then
-    echo -e "${RED}KRITICKÁ CHYBA: Kompilace selhala!${NC}"
-    exit 1
-fi
-echo -e "${GREEN}Kompilace OK.${NC}\n"
+# rm -f flows
+# cc -std=c11 -Wall -Wextra -Werror -pedantic flows.c -o flows -lm -g
+# if [ ! -f ./flows ]; then
+#     echo -e "${RED}KRITICKÁ CHYBA: Kompilace selhala!${NC}"
+#     exit 1
+# fi
+# echo -e "${GREEN}Kompilace OK.${NC}\n"
 
 # ==============================================================================
 # SKUPINA 1-9 (Standardní testy)

@@ -20,7 +20,7 @@ typedef struct SKeyFilterState
 
 // struct to hold state of current word
 typedef struct SWordState 
-{
+{ 
     char word[WORD_SIZE];
     size_t index;
     bool matchFound;
